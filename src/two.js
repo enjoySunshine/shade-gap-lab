@@ -9,6 +9,7 @@ import { getRatio } from './utils/device-pixel-ratio.js';
 import { read } from './utils/interpret-svg.js';
 import * as math from './utils/math.js';
 import { Commands } from './utils/path-commands.js';
+import { getInsetVertices } from './utils/inset.js';
 import { _ } from './utils/underscore.js';
 import { xhr } from './utils/xhr.js';
 
@@ -61,6 +62,7 @@ const Utils = _.extend(
   {
     Error: TwoError,
     getRatio,
+    getInsetVertices,
     read,
     xhr,
   },

@@ -38,6 +38,7 @@ import {
   applyGlobalSmooth,
   applyLocalSmooth,
 } from './utils/path.js';
+import { getInsetVertices } from './utils/inset.js';
 
 // Constants
 
@@ -150,6 +151,13 @@ export class Path extends Shape {
    * @property {Boolean} - Determines whether the {@link Two.Path#strokeAttenuation} needs updating.
    */
   _flagStrokeAttenuation = true;
+
+  /**
+   * @name Two.Path#_plotId
+   * @private
+   * @property {Number} - Incremented every time the rendered vertices are re-plotted, so cached derived geometry can detect in-place array updates.
+   */
+  _plotId = 0;
 
   /**
    * @name Two.Path#_flagMask
@@ -292,6 +300,13 @@ export class Path extends Shape {
    * @see {@link Two.Path#strokeAttenuation}
    */
   _strokeAttenuation = true;
+
+  /**
+   * @name Two.Path#_inset
+   * @private
+   * @see {@link Two.Path#inset}
+   */
+  _inset = 0;
 
   constructor(vertices, closed, curved, manual) {
     super();
@@ -451,6 +466,7 @@ export class Path extends Shape {
     'ending',
     'dashes',
     'strokeAttenuation',
+    'inset',
   ];
 
   static Utils = {
@@ -1612,11 +1628,97 @@ export class Path extends Shape {
       // stroke with a straight chord back to its first point when
       // `beginning`/`ending` have cut it short (see #835 follow-up).
       this._renderer.closed = closed && beginning === 0 && ending === 1;
+
+      // Bumped whenever the rendered vertices are re-plotted, so cached
+      // derived geometry (see `_applyInset`) knows its inputs changed even
+      // when the renderer reuses the same vertices array in place.
+      this._plotId++;
     }
 
     Shape.prototype._update.apply(this, arguments);
 
+    this._applyInset();
+
     return this;
+  }
+
+  /**
+   * @name Two.Path#_applyInset
+   * @function
+   * @private
+   * @description Rebuild {@link Two.Path#_renderer}.vertices as an inward-offset copy of the plotted polygon when {@link Two.Path#inset} is greater than zero. The stored {@link Two.Path#vertices} are never modified, so toggling the inset back to zero restores the original geometry and reloading a saved path does not inset twice. The inset value is authored in screen pixels; it is divided by the world transform scale before offsetting local coordinates. The offset geometry is cached and only rebuilt when the vertices re-plot, the inset changes, or the world transform scale changes.
+   */
+  _applyInset() {
+    const renderer = this._renderer;
+
+    // Undo the previous update's swap first, so a re-plot (which may
+    // replace the whole vertices array) never leaves a stale reference.
+    if (renderer.insetBaseVertices) {
+      renderer.vertices = renderer.insetBaseVertices;
+      renderer.insetBaseVertices = null;
+    }
+
+    const inset = this._inset;
+    if (!(inset > 0) || !this._closed) {
+      // Reverting to the base geometry is itself a geometry change.
+      if (renderer.insetRenderKey !== null) {
+        renderer.insetRenderKey = null;
+        this._flagVertices = true;
+      }
+      return;
+    }
+
+    // `inset` is measured in screen pixels; convert it into the path's
+    // own coordinate space using the accumulated world transform scale.
+    // Force the parent chain's matrices to update first: a scale change
+    // on an ancestor doesn't flag this path's vertices, so the cached
+    // world matrix would otherwise still carry the previous scale.
+    if (this.parent && this.parent._update) {
+      this.parent._update();
+    }
+    const elements = this.worldMatrix.elements;
+    const scaleX = Math.sqrt(
+      elements[0] * elements[0] + elements[1] * elements[1]
+    );
+    const scaleY = Math.sqrt(
+      elements[3] * elements[3] + elements[4] * elements[4]
+    );
+    const scale = Math.max(scaleX, scaleY, 1e-12);
+    const localInset = inset / scale;
+    const renderKey = this._plotId + ':' + localInset;
+
+    // Reuse the offset anchors while nothing affecting them changed:
+    // no re-plot, same screen inset, same world scale.
+    const cacheHit =
+      renderer.insetCache &&
+      renderer.insetCache.plotId === this._plotId &&
+      renderer.insetCache.localInset === localInset;
+
+    const offset = cacheHit
+      ? renderer.insetCache.vertices
+      : getInsetVertices(renderer.vertices, localInset);
+
+    if (offset) {
+      renderer.insetBaseVertices = renderer.vertices;
+      renderer.vertices = offset;
+
+      if (!cacheHit) {
+        renderer.insetCache = {
+          plotId: this._plotId,
+          localInset,
+          vertices: offset,
+        };
+      }
+
+      // The rendered geometry can change even when the source vertices
+      // did not re-plot (e.g. an ancestor's scale changed, or the inset
+      // was toggled off and back on), so make sure the renderers
+      // rewrite their geometry this frame.
+      if (renderer.insetRenderKey !== renderKey) {
+        renderer.insetRenderKey = renderKey;
+        this._flagVertices = true;
+      }
+    }
   }
 
   /**
@@ -1905,6 +2007,28 @@ const proto = {
       this._strokeAttenuation = !!v;
       this._flagStrokeAttenuation = true;
       this._flagLinewidth = true;
+    },
+  },
+
+  /**
+   * @name Two.Path#inset
+   * @property {Number} - The installation gap in screen pixels to inset the rendered polygon by.
+   * @description When greater than zero, every edge of a closed, straight-edged path is shifted inward by this amount (measured in screen pixels) and adjacent shifted edges are intersected to produce the rendered geometry and hit area. The underlying {@link Two.Path#vertices} are left untouched, so setting the inset back to `0` restores the original path and saving / reloading the path never applies the inset twice. Paths with curves, arcs, multiple subpaths or open paths ignore the inset and render their original geometry.
+   * @nota-bene The value is measured in screen pixels. A path nested under a scaled group divides the inset by its world scale, so a `10` pixel inset becomes `5` local units under a group scale of `2`. The stroke's `linewidth` is unrelated to the inset.
+   */
+  inset: {
+    enumerable: true,
+    get: function () {
+      return this._inset;
+    },
+    set: function (v) {
+      const amount =
+        typeof v === 'number' && isFinite(v) && v > 0 ? v : 0;
+      if (amount === this._inset) {
+        return;
+      }
+      this._inset = amount;
+      this._flagVertices = true;
     },
   },
 };

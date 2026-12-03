@@ -53,6 +53,271 @@ var __privateGet = (obj, member, getter) => (__accessCheck(obj, member, "read fr
 var __privateAdd = (obj, member, value) => member.has(obj) ? __typeError("Cannot add the same private member more than once") : member instanceof WeakSet ? member.add(obj) : member.set(obj, value);
 var __privateSet = (obj, member, value, setter) => (__accessCheck(obj, member, "write to private field"), setter ? setter.call(obj, value) : member.set(obj, value), value);
 
+// src/events.js
+var Events = class {
+  constructor() {
+    __publicField(this, "_events", {});
+    __publicField(this, "_bound", false);
+  }
+  /**
+   * @name Two.Events#addEventListener
+   * @function
+   * @param {String} [name] - The name of the event to bind a function to.
+   * @param {Function} [handler] - The function to be invoked when the event is dispatched.
+   * @description Call to add a listener to a specific event name.
+   */
+  addEventListener(name, handler) {
+    const list = this._events[name] || (this._events[name] = []);
+    list.push(handler);
+    this._bound = true;
+    return this;
+  }
+  /**
+   * @name Two.Events#on
+   * @function
+   * @description Alias for {@link Two.Events#addEventListener}.
+   */
+  on() {
+    return this.addEventListener.apply(this, arguments);
+  }
+  /**
+   * @name Two.Events#bind
+   * @function
+   * @description Alias for {@link Two.Events#addEventListener}.
+   */
+  bind() {
+    return this.addEventListener.apply(this, arguments);
+  }
+  /**
+   * @name Two.Events#removeEventListener
+   * @function
+   * @param {String} [name] - The name of the event intended to be removed.
+   * @param {Function} [handler] - The handler intended to be removed.
+   * @description Call to remove listeners from a specific event. If only `name` is passed then all the handlers attached to that `name` will be removed. If no arguments are passed then all handlers for every event on the object are removed.
+   */
+  removeEventListener(name, handler) {
+    if (!this._events) {
+      return this;
+    }
+    if (!name && !handler) {
+      this._events = {};
+      this._bound = false;
+      return this;
+    }
+    const names = name ? [name] : Object.keys(this._events);
+    for (let i = 0, l = names.length; i < l; i++) {
+      name = names[i];
+      let list = this._events[name];
+      if (list) {
+        let events = [];
+        if (handler) {
+          for (let j = 0, k = list.length; j < k; j++) {
+            const e = list[j];
+            const callback = e.handler ? e.handler : e;
+            if (handler !== callback) {
+              events.push(e);
+            }
+          }
+        }
+        this._events[name] = events;
+      }
+    }
+    return this;
+  }
+  /**
+   * @name Two.Events#off
+   * @function
+   * @description Alias for {@link Two.Events#removeEventListener}.
+   */
+  off() {
+    return this.removeEventListener.apply(this, arguments);
+  }
+  /**
+   * @name Two.Events#unbind
+   * @function
+   * @description Alias for {@link Two.Events#removeEventListener}.
+   */
+  unbind() {
+    return this.removeEventListener.apply(this, arguments);
+  }
+  /**
+   * @name Two.Events#dispatchEvent
+   * @function
+   * @param {String} name - The name of the event to dispatch.
+   * @param args - Anything can be passed after the name and those will be passed on to handlers attached to the event in the order they are passed.
+   * @description Call to trigger a custom event. Any additional arguments passed after the name will be passed along to the attached handlers.
+   */
+  dispatchEvent(name) {
+    if (!this._events) {
+      return this;
+    }
+    const events = this._events[name];
+    if (!events || events.length === 0) {
+      return this;
+    }
+    const length = arguments.length;
+    const args = length > 4 ? Array.prototype.slice.call(arguments, 1) : null;
+    for (let i = 0; i < events.length; i++) {
+      switch (length) {
+        case 1:
+          events[i].call(this);
+          break;
+        case 2:
+          events[i].call(this, arguments[1]);
+          break;
+        case 3:
+          events[i].call(this, arguments[1], arguments[2]);
+          break;
+        case 4:
+          events[i].call(this, arguments[1], arguments[2], arguments[3]);
+          break;
+        default:
+          events[i].apply(this, args);
+      }
+    }
+    return this;
+  }
+  trigger() {
+    return this.dispatchEvent.apply(this, arguments);
+  }
+  listen(obj, name, handler) {
+    const scope = this;
+    if (obj) {
+      e.obj = obj;
+      e.event = name;
+      e.handler = handler;
+      obj.on(name, e);
+    }
+    function e() {
+      handler.apply(scope, arguments);
+    }
+    return scope;
+  }
+  ignore(obj, name, handler) {
+    obj.off(name, handler);
+    return this;
+  }
+};
+/**
+ * @name Two.Events.Types
+ * @property {Object} - Object of different types of Two.js specific events.
+ */
+__publicField(Events, "Types", {
+  play: "play",
+  pause: "pause",
+  update: "update",
+  render: "render",
+  resize: "resize",
+  change: "change",
+  remove: "remove",
+  insert: "insert",
+  order: "order",
+  load: "load"
+});
+__publicField(Events, "Methods", [
+  "addEventListener",
+  "on",
+  "removeEventListener",
+  "off",
+  "unbind",
+  "dispatchEvent",
+  "trigger",
+  "listen",
+  "ignore"
+]);
+
+// src/utils/effects.js
+var references = /* @__PURE__ */ new WeakMap();
+var bindings = /* @__PURE__ */ new WeakMap();
+function hasEffectReferences(effect) {
+  return references.has(effect);
+}
+function bindEffects(shape, property, effects, handler) {
+  let properties = bindings.get(shape);
+  const previous = properties && properties.get(property);
+  if (previous) {
+    release(previous);
+  }
+  const unique = /* @__PURE__ */ new Set();
+  for (let i = 0; i < effects.length; i++) {
+    const effect = effects[i];
+    if (effect && typeof effect === "object") {
+      unique.add(effect);
+    }
+  }
+  if (unique.size === 0) {
+    if (properties) {
+      properties.delete(property);
+      if (properties.size === 0) {
+        bindings.delete(shape);
+      }
+    }
+    return;
+  }
+  if (!properties) {
+    properties = /* @__PURE__ */ new Map();
+    bindings.set(shape, properties);
+  }
+  unique.forEach((effect) => {
+    references.set(effect, (references.get(effect) || 0) + 1);
+    if (handler && typeof effect.bind === "function") {
+      effect.bind(Events.Types.change, handler);
+    }
+  });
+  properties.set(property, { effects: unique, handler });
+}
+function disposeEffects(shape) {
+  releaseEffects(shape, true);
+}
+function unbindEffects(shape) {
+  releaseEffects(shape, false);
+}
+function releaseEffects(shape, dispose) {
+  const textures = shape.textures;
+  const renderer = shape._renderer;
+  if (textures && typeof textures.unbind === "function" && renderer) {
+    if (renderer.bindTextures) {
+      textures.unbind(Events.Types.insert, renderer.bindTextures);
+    }
+    if (renderer.unbindTextures) {
+      textures.unbind(Events.Types.remove, renderer.unbindTextures);
+    }
+  }
+  const properties = bindings.get(shape);
+  if (!properties) {
+    return;
+  }
+  bindings.delete(shape);
+  const effects = /* @__PURE__ */ new Set();
+  properties.forEach((binding) => {
+    release(binding);
+    binding.effects.forEach((effect) => effects.add(effect));
+  });
+  effects.forEach((effect) => {
+    if (references.has(effect)) {
+      return;
+    }
+    if (dispose && typeof effect.dispose === "function") {
+      effect.dispose();
+    } else if (typeof effect.unbind === "function") {
+      effect.unbind();
+    }
+  });
+}
+function release(binding) {
+  binding.effects.forEach((effect) => {
+    if (binding.handler && typeof effect.unbind === "function") {
+      effect.unbind(Events.Types.change, binding.handler);
+    }
+    const count2 = references.get(effect) - 1;
+    if (count2 > 0) {
+      references.set(effect, count2);
+    } else {
+      references.delete(effect);
+    }
+  });
+}
+
 // src/utils/canvas-polyfill.js
 var CanvasPolyfill = {
   /**
@@ -258,179 +523,6 @@ var Commands = {
   arc: "A",
   close: "Z"
 };
-
-// src/events.js
-var Events = class {
-  constructor() {
-    __publicField(this, "_events", {});
-    __publicField(this, "_bound", false);
-  }
-  /**
-   * @name Two.Events#addEventListener
-   * @function
-   * @param {String} [name] - The name of the event to bind a function to.
-   * @param {Function} [handler] - The function to be invoked when the event is dispatched.
-   * @description Call to add a listener to a specific event name.
-   */
-  addEventListener(name, handler) {
-    const list = this._events[name] || (this._events[name] = []);
-    list.push(handler);
-    this._bound = true;
-    return this;
-  }
-  /**
-   * @name Two.Events#on
-   * @function
-   * @description Alias for {@link Two.Events#addEventListener}.
-   */
-  on() {
-    return this.addEventListener.apply(this, arguments);
-  }
-  /**
-   * @name Two.Events#bind
-   * @function
-   * @description Alias for {@link Two.Events#addEventListener}.
-   */
-  bind() {
-    return this.addEventListener.apply(this, arguments);
-  }
-  /**
-   * @name Two.Events#removeEventListener
-   * @function
-   * @param {String} [name] - The name of the event intended to be removed.
-   * @param {Function} [handler] - The handler intended to be removed.
-   * @description Call to remove listeners from a specific event. If only `name` is passed then all the handlers attached to that `name` will be removed. If no arguments are passed then all handlers for every event on the object are removed.
-   */
-  removeEventListener(name, handler) {
-    if (!this._events) {
-      return this;
-    }
-    if (!name && !handler) {
-      this._events = {};
-      this._bound = false;
-      return this;
-    }
-    const names = name ? [name] : Object.keys(this._events);
-    for (let i = 0, l = names.length; i < l; i++) {
-      name = names[i];
-      let list = this._events[name];
-      if (list) {
-        let events = [];
-        if (handler) {
-          for (let j = 0, k = list.length; j < k; j++) {
-            const e = list[j];
-            const callback = e.handler ? e.handler : e;
-            if (handler !== callback) {
-              events.push(e);
-            }
-          }
-        }
-        this._events[name] = events;
-      }
-    }
-    return this;
-  }
-  /**
-   * @name Two.Events#off
-   * @function
-   * @description Alias for {@link Two.Events#removeEventListener}.
-   */
-  off() {
-    return this.removeEventListener.apply(this, arguments);
-  }
-  /**
-   * @name Two.Events#unbind
-   * @function
-   * @description Alias for {@link Two.Events#removeEventListener}.
-   */
-  unbind() {
-    return this.removeEventListener.apply(this, arguments);
-  }
-  /**
-   * @name Two.Events#dispatchEvent
-   * @function
-   * @param {String} name - The name of the event to dispatch.
-   * @param args - Anything can be passed after the name and those will be passed on to handlers attached to the event in the order they are passed.
-   * @description Call to trigger a custom event. Any additional arguments passed after the name will be passed along to the attached handlers.
-   */
-  dispatchEvent(name) {
-    if (!this._events) {
-      return this;
-    }
-    const events = this._events[name];
-    if (!events || events.length === 0) {
-      return this;
-    }
-    const length = arguments.length;
-    const args = length > 4 ? Array.prototype.slice.call(arguments, 1) : null;
-    for (let i = 0; i < events.length; i++) {
-      switch (length) {
-        case 1:
-          events[i].call(this);
-          break;
-        case 2:
-          events[i].call(this, arguments[1]);
-          break;
-        case 3:
-          events[i].call(this, arguments[1], arguments[2]);
-          break;
-        case 4:
-          events[i].call(this, arguments[1], arguments[2], arguments[3]);
-          break;
-        default:
-          events[i].apply(this, args);
-      }
-    }
-    return this;
-  }
-  trigger() {
-    return this.dispatchEvent.apply(this, arguments);
-  }
-  listen(obj, name, handler) {
-    const scope = this;
-    if (obj) {
-      e.obj = obj;
-      e.event = name;
-      e.handler = handler;
-      obj.on(name, e);
-    }
-    function e() {
-      handler.apply(scope, arguments);
-    }
-    return scope;
-  }
-  ignore(obj, name, handler) {
-    obj.off(name, handler);
-    return this;
-  }
-};
-/**
- * @name Two.Events.Types
- * @property {Object} - Object of different types of Two.js specific events.
- */
-__publicField(Events, "Types", {
-  play: "play",
-  pause: "pause",
-  update: "update",
-  render: "render",
-  resize: "resize",
-  change: "change",
-  remove: "remove",
-  insert: "insert",
-  order: "order",
-  load: "load"
-});
-__publicField(Events, "Methods", [
-  "addEventListener",
-  "on",
-  "removeEventListener",
-  "off",
-  "unbind",
-  "dispatchEvent",
-  "trigger",
-  "listen",
-  "ignore"
-]);
 
 // src/vector.js
 var proto = {
@@ -1259,7 +1351,7 @@ var Constants = {
    * @name Two.PublishDate
    * @property {String} - The automatically generated publish date in the build process to verify version release candidates.
    */
-  PublishDate: "2026-11-03T01:50:04.731Z",
+  PublishDate: "2026-12-03T23:08:47.052Z",
   /**
    * @name Two.Identifier
    * @property {String} - String prefix for all Two.js object's ids. This trickles down to SVG ids.
@@ -2916,17 +3008,50 @@ var _Gradient = class _Gradient extends Element {
   /**
    * @name Two.Gradient#dispose
    * @function
-   * @description Detach instance from renderer including any `<defs />` or textures stored in memory.
+   * @returns {Two.Gradient}
+   * @description Release renderer resources and event listeners. Safe to call
+   * repeatedly. Shapes release shared effects only after their last assignment
+   * is disposed. Call this method directly only when all users are finished.
+   * The gradient's values and internal change tracking remain available for reuse.
    */
   dispose() {
-    if ("elem" in this._renderer) {
-      const elem = this._renderer.elem;
-      if (elem.parentNode) {
-        elem.parentNode.removeChild(elem);
+    const renderer = this._renderer;
+    super.dispose();
+    const callbacks = [
+      "flagStops",
+      "bindStops",
+      "unbindStops",
+      "flagEndPoints",
+      "flagCenter",
+      "flagFocal"
+    ];
+    for (let i = 0; i < callbacks.length; i++) {
+      const key = callbacks[i];
+      if (typeof renderer[key] === "function") {
+        this._renderer[key] = renderer[key];
       }
     }
-    if ("effect" in this._renderer) {
-      this._renderer.effect = null;
+    if (this.stops) {
+      for (let i = 0; i < this.stops.length; i++) {
+        const stop = this.stops[i];
+        delete stop._renderer.elem;
+        stop._flagOffset = stop._flagColor = stop._flagOpacity = true;
+      }
+    }
+    const flags = [
+      "_flagId",
+      "_flagStops",
+      "_flagSpread",
+      "_flagUnits",
+      "_flagEndPoints",
+      "_flagCenter",
+      "_flagFocal",
+      "_flagRadius"
+    ];
+    for (let i = 0; i < flags.length; i++) {
+      if (flags[i] in this) {
+        this[flags[i]] = true;
+      }
     }
     return this;
   }
@@ -4882,6 +5007,100 @@ function applyLocalSmooth(vertices, from, to, closed, loop2, options) {
   }
 }
 
+// src/utils/inset.js
+function getInsetVertices(vertices, amount) {
+  const sourceLength = vertices.length;
+  if (!(amount > 0) || sourceLength < 3) {
+    return null;
+  }
+  let subpaths = 0;
+  const points = [];
+  for (let i = 0; i < sourceLength; i++) {
+    const vertex = vertices[i];
+    const command = vertex.command;
+    if (command === Commands.move) {
+      subpaths++;
+      if (subpaths > 1) {
+        return null;
+      }
+    } else if (command !== Commands.line) {
+      return null;
+    }
+    const comparison = points.length ? points[points.length - 1] : null;
+    const ringStart = points.length ? points[0] : null;
+    const isDuplicate = comparison && Math.abs(vertex.x - comparison.x) <= 1e-12 && Math.abs(vertex.y - comparison.y) <= 1e-12 || ringStart && i === sourceLength - 1 && Math.abs(vertex.x - ringStart.x) <= 1e-12 && Math.abs(vertex.y - ringStart.y) <= 1e-12;
+    if (!isDuplicate) {
+      points.push(vertex);
+    }
+  }
+  const length = points.length;
+  if (length < 3) {
+    return null;
+  }
+  let area2 = 0;
+  for (let i = 0; i < length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % length];
+    area2 += a.x * b.y - b.x * a.y;
+  }
+  if (area2 === 0) {
+    return null;
+  }
+  const sign = area2 > 0 ? 1 : -1;
+  const lines = new Array(length);
+  for (let i = 0; i < length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % length];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const edgeLength = Math.sqrt(dx * dx + dy * dy);
+    if (!(edgeLength > 0)) {
+      return null;
+    }
+    const ux = dx / edgeLength;
+    const uy = dy / edgeLength;
+    const nx = -uy * sign;
+    const ny = ux * sign;
+    lines[i] = {
+      x: a.x + nx * amount,
+      y: a.y + ny * amount,
+      dx: ux,
+      dy: uy
+    };
+  }
+  const relative = vertices[0].relative;
+  const result = new Array(length);
+  for (let i = 0; i < length; i++) {
+    const previous = lines[(i + length - 1) % length];
+    const current = lines[i];
+    const denominator = previous.dx * current.dy - previous.dy * current.dx;
+    let x;
+    let y;
+    if (Math.abs(denominator) <= 1e-12) {
+      x = current.x;
+      y = current.y;
+    } else {
+      const ex = current.x - previous.x;
+      const ey = current.y - previous.y;
+      const t = (ex * current.dy - ey * current.dx) / denominator;
+      x = previous.x + t * previous.dx;
+      y = previous.y + t * previous.dy;
+    }
+    const anchor2 = new Anchor(
+      x,
+      y,
+      0,
+      0,
+      0,
+      0,
+      i === 0 ? Commands.move : Commands.line
+    );
+    anchor2.relative = relative;
+    result[i] = anchor2;
+  }
+  return result;
+}
+
 // src/path.js
 var min = Math.min;
 var max = Math.max;
@@ -4969,6 +5188,12 @@ var _Path = class _Path extends Shape {
      * @property {Boolean} - Determines whether the {@link Two.Path#strokeAttenuation} needs updating.
      */
     __publicField(this, "_flagStrokeAttenuation", true);
+    /**
+     * @name Two.Path#_plotId
+     * @private
+     * @property {Number} - Incremented every time the rendered vertices are re-plotted, so cached derived geometry can detect in-place array updates.
+     */
+    __publicField(this, "_plotId", 0);
     /**
      * @name Two.Path#_flagMask
      * @private
@@ -5090,6 +5315,12 @@ var _Path = class _Path extends Shape {
      * @see {@link Two.Path#strokeAttenuation}
      */
     __publicField(this, "_strokeAttenuation", true);
+    /**
+     * @name Two.Path#_inset
+     * @private
+     * @see {@link Two.Path#inset}
+     */
+    __publicField(this, "_inset", 0);
     for (let prop in proto10) {
       Object.defineProperty(this, prop, proto10[prop]);
     }
@@ -5224,12 +5455,14 @@ var _Path = class _Path extends Shape {
    * @function
    * @returns {Two.Path}
    * @description Release the path's renderer resources and detach all events.
-   * This method cleans up vertices collection events, individual vertex events,
-   * control point events, and disposes fill/stroke effects (calling dispose()
-   * on Gradients and Textures for thorough cleanup) while preserving the
-   * renderer type for potential re-attachment to a new renderer.
+   * Releases this shape's fill and stroke assignments and listeners. An effect
+   * is disposed once, only when no other shape assignments use it. This includes
+   * shapes outside the scene. Replacing fill or stroke does not dispose the old
+   * effect; call its dispose() explicitly when it is no longer needed.
+   * Also cleans up inherited resources and preserves the renderer type.
    */
   dispose() {
+    disposeEffects(this);
     super.dispose();
     if (this.vertices && typeof this.vertices.unbind === "function") {
       try {
@@ -5252,16 +5485,6 @@ var _Path = class _Path extends Shape {
           }
         }
       }
-    }
-    if (typeof this.fill === "object" && typeof this.fill.dispose === "function") {
-      this.fill.dispose();
-    } else if (typeof this.fill === "object" && typeof this.fill.unbind === "function") {
-      this.fill.unbind();
-    }
-    if (typeof this.stroke === "object" && typeof this.stroke.dispose === "function") {
-      this.stroke.dispose();
-    } else if (typeof this.stroke === "object" && typeof this.stroke.unbind === "function") {
-      this.stroke.unbind();
     }
     return this;
   }
@@ -5998,9 +6221,62 @@ var _Path = class _Path extends Shape {
         }
       }
       this._renderer.closed = closed && beginning === 0 && ending === 1;
+      this._plotId++;
     }
     Shape.prototype._update.apply(this, arguments);
+    this._applyInset();
     return this;
+  }
+  /**
+   * @name Two.Path#_applyInset
+   * @function
+   * @private
+   * @description Rebuild {@link Two.Path#_renderer}.vertices as an inward-offset copy of the plotted polygon when {@link Two.Path#inset} is greater than zero. The stored {@link Two.Path#vertices} are never modified, so toggling the inset back to zero restores the original geometry and reloading a saved path does not inset twice. The inset value is authored in screen pixels; it is divided by the world transform scale before offsetting local coordinates. The offset geometry is cached and only rebuilt when the vertices re-plot, the inset changes, or the world transform scale changes.
+   */
+  _applyInset() {
+    const renderer = this._renderer;
+    if (renderer.insetBaseVertices) {
+      renderer.vertices = renderer.insetBaseVertices;
+      renderer.insetBaseVertices = null;
+    }
+    const inset = this._inset;
+    if (!(inset > 0) || !this._closed) {
+      if (renderer.insetRenderKey !== null) {
+        renderer.insetRenderKey = null;
+        this._flagVertices = true;
+      }
+      return;
+    }
+    if (this.parent && this.parent._update) {
+      this.parent._update();
+    }
+    const elements = this.worldMatrix.elements;
+    const scaleX = Math.sqrt(
+      elements[0] * elements[0] + elements[1] * elements[1]
+    );
+    const scaleY = Math.sqrt(
+      elements[3] * elements[3] + elements[4] * elements[4]
+    );
+    const scale = Math.max(scaleX, scaleY, 1e-12);
+    const localInset = inset / scale;
+    const renderKey = this._plotId + ":" + localInset;
+    const cacheHit = renderer.insetCache && renderer.insetCache.plotId === this._plotId && renderer.insetCache.localInset === localInset;
+    const offset = cacheHit ? renderer.insetCache.vertices : getInsetVertices(renderer.vertices, localInset);
+    if (offset) {
+      renderer.insetBaseVertices = renderer.vertices;
+      renderer.vertices = offset;
+      if (!cacheHit) {
+        renderer.insetCache = {
+          plotId: this._plotId,
+          localInset,
+          vertices: offset
+        };
+      }
+      if (renderer.insetRenderKey !== renderKey) {
+        renderer.insetRenderKey = renderKey;
+        this._flagVertices = true;
+      }
+    }
   }
   /**
    * @name Two.Path#flagReset
@@ -6033,7 +6309,8 @@ __publicField(_Path, "Properties", [
   "beginning",
   "ending",
   "dashes",
-  "strokeAttenuation"
+  "strokeAttenuation",
+  "inset"
 ]);
 __publicField(_Path, "Utils", {
   getCurveLength: getCurveLength2
@@ -6106,14 +6383,9 @@ var proto10 = {
       return this._fill;
     },
     set: function(f) {
-      if (this._fill instanceof Gradient || this._fill instanceof LinearGradient || this._fill instanceof RadialGradient || this._fill instanceof Texture) {
-        this._fill.unbind(Events.Types.change, this._renderer.flagFill);
-      }
+      bindEffects(this, "fill", [f], this._renderer.flagFill);
       this._fill = f;
       this._flagFill = true;
-      if (this._fill instanceof Gradient || this._fill instanceof LinearGradient || this._fill instanceof RadialGradient || this._fill instanceof Texture) {
-        this._fill.bind(Events.Types.change, this._renderer.flagFill);
-      }
     }
   },
   stroke: {
@@ -6122,14 +6394,9 @@ var proto10 = {
       return this._stroke;
     },
     set: function(f) {
-      if (this._stroke instanceof Gradient || this._stroke instanceof LinearGradient || this._stroke instanceof RadialGradient || this._stroke instanceof Texture) {
-        this._stroke.unbind(Events.Types.change, this._renderer.flagStroke);
-      }
+      bindEffects(this, "stroke", [f], this._renderer.flagStroke);
       this._stroke = f;
       this._flagStroke = true;
-      if (this._stroke instanceof Gradient || this._stroke instanceof LinearGradient || this._stroke instanceof RadialGradient || this._stroke instanceof Texture) {
-        this._stroke.bind(Events.Types.change, this._renderer.flagStroke);
-      }
     }
   },
   /**
@@ -6279,6 +6546,26 @@ var proto10 = {
       this._strokeAttenuation = !!v;
       this._flagStrokeAttenuation = true;
       this._flagLinewidth = true;
+    }
+  },
+  /**
+   * @name Two.Path#inset
+   * @property {Number} - The installation gap in screen pixels to inset the rendered polygon by.
+   * @description When greater than zero, every edge of a closed, straight-edged path is shifted inward by this amount (measured in screen pixels) and adjacent shifted edges are intersected to produce the rendered geometry and hit area. The underlying {@link Two.Path#vertices} are left untouched, so setting the inset back to `0` restores the original path and saving / reloading the path never applies the inset twice. Paths with curves, arcs, multiple subpaths or open paths ignore the inset and render their original geometry.
+   * @nota-bene The value is measured in screen pixels. A path nested under a scaled group divides the inset by its world scale, so a `10` pixel inset becomes `5` local units under a group scale of `2`. The stroke's `linewidth` is unrelated to the inset.
+   */
+  inset: {
+    enumerable: true,
+    get: function() {
+      return this._inset;
+    },
+    set: function(v) {
+      const amount = typeof v === "number" && isFinite(v) && v > 0 ? v : 0;
+      if (amount === this._inset) {
+        return;
+      }
+      this._inset = amount;
+      this._flagVertices = true;
     }
   }
 };
@@ -6792,8 +7079,8 @@ var _Sprite = class _Sprite extends Rectangle {
    * @function
    * @returns {Two.Sprite}
    * @description Release the sprite's renderer resources and detach all events.
-   * This method stops any running animation, clears animation callbacks, disposes
-   * the texture (calling dispose() for thorough cleanup), and inherits comprehensive
+   * This method stops any running animation, clears animation callbacks, releases
+   * its texture assignment, and inherits comprehensive
    * cleanup from the Rectangle/Path hierarchy while preserving the renderer type
    * for potential re-attachment.
    */
@@ -6804,11 +7091,6 @@ var _Sprite = class _Sprite extends Rectangle {
     }
     this._onLastFrame = null;
     this._startTime = 0;
-    if (this._texture && typeof this._texture.dispose === "function") {
-      this._texture.dispose();
-    } else if (this._texture && typeof this._texture.unbind === "function") {
-      this._texture.unbind();
-    }
     return this;
   }
   /**
@@ -6917,6 +7199,7 @@ var proto12 = {
       return this._texture;
     },
     set: function(v) {
+      bindEffects(this, "texture", [v]);
       this._texture = v;
       this._flagTexture = true;
     }
@@ -7950,12 +8233,14 @@ var _Points = class _Points extends Shape {
    * @function
    * @returns {Two.Points}
    * @description Release the points' renderer resources and detach all events.
-   * This method cleans up vertices collection events, individual vertex events,
-   * and disposes fill/stroke effects (calling dispose() on Gradients and
-   * Textures for thorough cleanup) while preserving the renderer type for
-   * potential re-attachment to a new renderer.
+   * Releases this shape's fill and stroke assignments and listeners. An effect
+   * is disposed once, only when no other shape assignments use it. This includes
+   * shapes outside the scene. Replacing fill or stroke does not dispose the old
+   * effect; call its dispose() explicitly when it is no longer needed.
+   * Also cleans up inherited resources and preserves the renderer type.
    */
   dispose() {
+    disposeEffects(this);
     super.dispose();
     if (this.vertices && typeof this.vertices.unbind === "function") {
       try {
@@ -7970,16 +8255,6 @@ var _Points = class _Points extends Shape {
           v.unbind();
         }
       }
-    }
-    if (typeof this.fill === "object" && typeof this.fill.dispose === "function") {
-      this.fill.dispose();
-    } else if (typeof this.fill === "object" && typeof this.fill.unbind === "function") {
-      this.fill.unbind();
-    }
-    if (typeof this.stroke === "object" && typeof this.stroke.dispose === "function") {
-      this.stroke.dispose();
-    } else if (typeof this.stroke === "object" && typeof this.stroke.unbind === "function") {
-      this.stroke.unbind();
     }
     return this;
   }
@@ -8130,14 +8405,9 @@ var proto16 = {
       return this._fill;
     },
     set: function(f) {
-      if (this._fill instanceof Gradient || this._fill instanceof LinearGradient || this._fill instanceof RadialGradient || this._fill instanceof Texture) {
-        this._fill.unbind(Events.Types.change, this._renderer.flagFill);
-      }
+      bindEffects(this, "fill", [f], this._renderer.flagFill);
       this._fill = f;
       this._flagFill = true;
-      if (this._fill instanceof Gradient || this._fill instanceof LinearGradient || this._fill instanceof RadialGradient || this._fill instanceof Texture) {
-        this._fill.bind(Events.Types.change, this._renderer.flagFill);
-      }
     }
   },
   stroke: {
@@ -8146,14 +8416,9 @@ var proto16 = {
       return this._stroke;
     },
     set: function(f) {
-      if (this._stroke instanceof Gradient || this._stroke instanceof LinearGradient || this._stroke instanceof RadialGradient || this._stroke instanceof Texture) {
-        this._stroke.unbind(Events.Types.change, this._renderer.flagStroke);
-      }
+      bindEffects(this, "stroke", [f], this._renderer.flagStroke);
       this._stroke = f;
       this._flagStroke = true;
-      if (this._stroke instanceof Gradient || this._stroke instanceof LinearGradient || this._stroke instanceof RadialGradient || this._stroke instanceof Texture) {
-        this._stroke.bind(Events.Types.change, this._renderer.flagStroke);
-      }
     }
   },
   /**
@@ -9360,22 +9625,15 @@ var _Text = class _Text extends Shape {
    * @function
    * @returns {Two.Text}
    * @description Release the text's renderer resources and detach all events.
-   * This method disposes fill and stroke effects (calling dispose() on
-   * Gradients and Textures for thorough cleanup) while preserving the
-   * renderer type for potential re-attachment to a new renderer.
+   * Releases this shape's fill and stroke assignments and listeners. An effect
+   * is disposed once, only when no other shape assignments use it. This includes
+   * shapes outside the scene. Replacing fill or stroke does not dispose the old
+   * effect; call its dispose() explicitly when it is no longer needed.
+   * Also cleans up inherited resources and preserves the renderer type.
    */
   dispose() {
+    disposeEffects(this);
     super.dispose();
-    if (typeof this.fill === "object" && typeof this.fill.dispose === "function") {
-      this.fill.dispose();
-    } else if (typeof this.fill === "object" && typeof this.fill.unbind === "function") {
-      this.fill.unbind();
-    }
-    if (typeof this.stroke === "object" && typeof this.stroke.dispose === "function") {
-      this.stroke.dispose();
-    } else if (typeof this.stroke === "object" && typeof this.stroke.unbind === "function") {
-      this.stroke.unbind();
-    }
     return this;
   }
   /**
@@ -9631,14 +9889,9 @@ var proto20 = {
       return this._fill;
     },
     set: function(f) {
-      if (this._fill instanceof Gradient || this._fill instanceof LinearGradient || this._fill instanceof RadialGradient || this._fill instanceof Texture) {
-        this._fill.unbind(Events.Types.change, this._renderer.flagFill);
-      }
+      bindEffects(this, "fill", [f], this._renderer.flagFill);
       this._fill = f;
       this._flagFill = true;
-      if (this._fill instanceof Gradient || this._fill instanceof LinearGradient || this._fill instanceof RadialGradient || this._fill instanceof Texture) {
-        this._fill.bind(Events.Types.change, this._renderer.flagFill);
-      }
     }
   },
   stroke: {
@@ -9647,14 +9900,9 @@ var proto20 = {
       return this._stroke;
     },
     set: function(f) {
-      if (this._stroke instanceof Gradient || this._stroke instanceof LinearGradient || this._stroke instanceof RadialGradient || this._stroke instanceof Texture) {
-        this._stroke.unbind(Events.Types.change, this._renderer.flagStroke);
-      }
+      bindEffects(this, "stroke", [f], this._renderer.flagStroke);
       this._stroke = f;
       this._flagStroke = true;
-      if (this._stroke instanceof Gradient || this._stroke instanceof LinearGradient || this._stroke instanceof RadialGradient || this._stroke instanceof Texture) {
-        this._stroke.bind(Events.Types.change, this._renderer.flagStroke);
-      }
     }
   },
   mask: {
@@ -9973,9 +10221,9 @@ var _ImageSequence = class _ImageSequence extends Rectangle {
    * @returns {Two.ImageSequence}
    * @description Release the image sequence's renderer resources and detach all events.
    * This method stops any running animation, clears animation callbacks, unbinds
-   * textures collection events, and disposes individual textures (calling dispose()
-   * for thorough cleanup) while preserving the renderer type for potential
-   * re-attachment to a new renderer.
+   * textures collection events, and releases its texture assignments (disposing
+   * each texture only when no other shape assignments remain) while preserving
+   * the renderer type for potential re-attachment to a new renderer.
    */
   dispose() {
     super.dispose();
@@ -9987,16 +10235,6 @@ var _ImageSequence = class _ImageSequence extends Rectangle {
       try {
         this.textures.unbind();
       } catch (e) {
-      }
-    }
-    if (this.textures) {
-      for (let i = 0; i < this.textures.length; i++) {
-        const texture = this.textures[i];
-        if (typeof texture.dispose === "function") {
-          texture.dispose();
-        } else if (typeof texture.unbind === "function") {
-          texture.unbind();
-        }
       }
     }
     return this;
@@ -10170,17 +10408,11 @@ function FlagTextures() {
   this._flagTextures = true;
 }
 function BindTextures(items) {
-  let i = items.length;
-  while (i--) {
-    items[i].bind(Events.Types.change, this._renderer.flagTextures);
-  }
+  bindEffects(this, "textures", this.textures, this._renderer.flagTextures);
   this._renderer.flagTextures();
 }
 function UnbindTextures(items) {
-  let i = items.length;
-  while (i--) {
-    items[i].unbind(Events.Types.change, this._renderer.flagTextures);
-  }
+  bindEffects(this, "textures", this.textures, this._renderer.flagTextures);
   this._renderer.flagTextures();
 }
 function GenerateTexture(obj) {
@@ -12503,17 +12735,12 @@ var _Image = class _Image extends Rectangle {
    * @function
    * @returns {Two.Image}
    * @description Release the image's renderer resources and detach all events.
-   * This method disposes the texture (calling dispose() for thorough cleanup) and inherits comprehensive
+   * This method releases its texture assignment and inherits comprehensive
    * cleanup from the Rectangle/Path hierarchy while preserving the renderer type
    * for potential re-attachment.
    */
   dispose() {
     super.dispose();
-    if (this._texture && typeof this._texture.dispose === "function") {
-      this._texture.dispose();
-    } else if (this._texture && typeof this._texture.unbind === "function") {
-      this._texture.unbind();
-    }
     return this;
   }
   /**
@@ -12617,6 +12844,7 @@ var proto24 = {
       return this._texture;
     },
     set: function(v) {
+      bindEffects(this, "texture", [v]);
       this._texture = v;
       this._flagTexture = true;
     }
@@ -14149,7 +14377,8 @@ var svg = {
       } else {
         svg.setAttributes(this._renderer.elem, changed);
       }
-      if (this._renderer.elem.parentNode === null) {
+      const parent = this._renderer.elem.parentNode;
+      if (parent === null || parent._disposed) {
         domElement.defs.appendChild(this._renderer.elem);
       }
       if (this._flagStops) {
@@ -14223,7 +14452,8 @@ var svg = {
       } else {
         svg.setAttributes(this._renderer.elem, changed);
       }
-      if (this._renderer.elem.parentNode === null) {
+      const parent = this._renderer.elem.parentNode;
+      if (parent === null || parent._disposed) {
         domElement.defs.appendChild(this._renderer.elem);
       }
       if (this._flagStops) {
@@ -14350,7 +14580,8 @@ var svg = {
       } else if (Object.keys(changed).length !== 0) {
         svg.setAttributes(this._renderer.elem, changed);
       }
-      if (this._renderer.elem.parentNode === null) {
+      const parent = this._renderer.elem.parentNode;
+      if (parent === null || parent._disposed) {
         domElement.defs.appendChild(this._renderer.elem);
       }
       if (this._renderer.elem && this._renderer.image && !this._renderer.appended) {
@@ -15866,6 +16097,7 @@ var Utils = _.extend(
   {
     Error: TwoError,
     getRatio,
+    getInsetVertices,
     read,
     xhr
   },
@@ -16132,6 +16364,9 @@ var _Two = class _Two {
       this.fit.domElement = null;
     }
     this.release();
+    if (this.renderer.defs) {
+      this.renderer.defs._disposed = true;
+    }
     if (typeof this.renderer.dispose === "function") {
       this.renderer.dispose();
     }
@@ -16149,77 +16384,19 @@ var _Two = class _Two {
    * @param {Two.Element} [obj] - Object to release from event listening. If none provided then the root {@link Two.Group} will be used.
    * @returns {Two.Element} The object passed for event deallocation.
    * @description Release a {@link Two.Element}’s events from memory and recurse through its children, effects, and/or vertices.
+   * Shared effects keep their other shapes' listeners until the last assignment
+   * is released. Releasing a shape does not dispose the effect's renderer resources.
    */
   release(obj) {
-    let i, v, child;
     if (typeof obj === "undefined") {
-      return this.release(this.scene);
+      obj = this.scene;
     }
-    if (typeof obj.unbind === "function") {
-      obj.unbind();
-    }
-    if (typeof obj.fill === "object" && typeof obj.fill.unbind === "function") {
-      obj.fill.unbind();
-    }
-    if (typeof obj.stroke === "object" && typeof obj.stroke.unbind === "function") {
-      obj.stroke.unbind();
-    }
-    if (obj.vertices) {
-      if (typeof obj.vertices.unbind === "function") {
-        try {
-          obj.vertices.unbind();
-        } catch (e) {
-        }
-      }
-      for (i = 0; i < obj.vertices.length; i++) {
-        v = obj.vertices[i];
-        if (typeof v.unbind === "function") {
-          v.unbind();
-        }
-        if (v.controls) {
-          if (v.controls.left && typeof v.controls.left.unbind === "function") {
-            v.controls.left.unbind();
-          }
-          if (v.controls.right && typeof v.controls.right.unbind === "function") {
-            v.controls.right.unbind();
-          }
-        }
-      }
-    }
-    if (obj.children) {
-      for (i = 0; i < obj.children.length; i++) {
-        child = obj.children[i];
-        this.release(child);
-      }
-      if (typeof obj.children.unbind === "function") {
-        try {
-          obj.children.unbind();
-        } catch (e) {
-        }
-      }
-    }
-    if (obj._renderer) {
-      if (obj._renderer.elem && obj._renderer.elem.parentNode) {
-        obj._renderer.elem.parentNode.removeChild(obj._renderer.elem);
-        delete obj._renderer.elem;
-      }
-      if (this.type === "WebGLRenderer" && this.renderer.ctx) {
-        const gl = this.renderer.ctx;
-        if (obj._renderer.texture) {
-          gl.deleteTexture(obj._renderer.texture);
-          delete obj._renderer.texture;
-        }
-        if (obj._renderer.positionBuffer) {
-          gl.deleteBuffer(obj._renderer.positionBuffer);
-          delete obj._renderer.positionBuffer;
-        }
-        delete obj._renderer.gl;
-        if (obj._renderer.effect) {
-          obj._renderer.effect = null;
-        }
-      }
-      if (this.type === "CanvasRenderer" && obj._renderer.context) {
-        delete obj._renderer.context;
+    const effects = [];
+    release2.call(this, obj, effects);
+    for (let i = 0; i < effects.length; i++) {
+      const effect = effects[i];
+      if (!hasEffectReferences(effect)) {
+        release2.call(this, effect, effects);
       }
     }
     return obj;
@@ -16903,6 +17080,76 @@ __publicField(_Two, "Commands", Commands);
  */
 __publicField(_Two, "Utils", Utils);
 var Two = _Two;
+function release2(obj, pendingEffects) {
+  let i, v, child;
+  if (typeof obj.unbind === "function") {
+    obj.unbind();
+  }
+  unbindEffects(obj);
+  if (obj.vertices) {
+    if (typeof obj.vertices.unbind === "function") {
+      try {
+        obj.vertices.unbind();
+      } catch (e) {
+      }
+    }
+    for (i = 0; i < obj.vertices.length; i++) {
+      v = obj.vertices[i];
+      if (typeof v.unbind === "function") {
+        v.unbind();
+      }
+      if (v.controls) {
+        if (v.controls.left && typeof v.controls.left.unbind === "function") {
+          v.controls.left.unbind();
+        }
+        if (v.controls.right && typeof v.controls.right.unbind === "function") {
+          v.controls.right.unbind();
+        }
+      }
+    }
+  }
+  if (obj.children) {
+    for (i = 0; i < obj.children.length; i++) {
+      child = obj.children[i];
+      if (child instanceof Gradient || child instanceof Texture) {
+        pendingEffects.push(child);
+      } else {
+        release2.call(this, child, pendingEffects);
+      }
+    }
+    if (typeof obj.children.unbind === "function") {
+      try {
+        obj.children.unbind();
+      } catch (e) {
+      }
+    }
+  }
+  if (obj._renderer) {
+    if (obj._renderer.elem && obj._renderer.elem.parentNode) {
+      obj._renderer.elem.parentNode.removeChild(obj._renderer.elem);
+      delete obj._renderer.elem;
+    }
+    if (this.type === "WebGLRenderer" && this.renderer.ctx) {
+      const gl = this.renderer.ctx;
+      if (obj._renderer.texture) {
+        gl.deleteTexture(obj._renderer.texture);
+        delete obj._renderer.texture;
+      }
+      if (obj._renderer.positionBuffer) {
+        gl.deleteBuffer(obj._renderer.positionBuffer);
+        delete obj._renderer.positionBuffer;
+      }
+      delete obj._renderer.gl;
+      if (obj._renderer.effect) {
+        obj._renderer.effect = null;
+      }
+    }
+    if (this.type === "CanvasRenderer" && obj._renderer.context) {
+      delete obj._renderer.context;
+    }
+  }
+  return obj;
+}
 function fitToWindow() {
   const wr = document.body.getBoundingClientRect();
   const width = this.width = wr.width;

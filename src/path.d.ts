@@ -51,6 +51,8 @@ declare module 'two.js/src/path' {
         dashes?: number[] & {
           offset?: number;
         };
+        strokeAttenuation?: boolean;
+        inset?: number;
       }
     ): Path;
     constructor(
@@ -344,6 +346,13 @@ declare module 'two.js/src/path' {
      * @description When `strokeAttenuation` is `false`, the stroke width is automatically adjusted to compensate for the object's world transform scale, maintaining constant visual thickness regardless of zoom level. When `true` (default), stroke width scales normally with transformations.
      */
     strokeAttenuation: boolean;
+    /**
+     * @name Two.Path#inset
+     * @property {Number} - The installation gap in screen pixels to inset the rendered polygon by.
+     * @description When greater than zero, every edge of a closed, straight-edged path is shifted inward by this amount (measured in screen pixels) and adjacent shifted edges are intersected to produce the rendered geometry and hit area. The underlying vertices are left untouched, so setting the inset back to `0` restores the original path and saving / reloading the path never applies the inset twice. Paths with curves, arcs, multiple subpaths or open paths ignore the inset and render their original geometry.
+     * @nota-bene The value is measured in screen pixels. A path nested under a scaled group divides the inset by its world scale, so a `10` pixel inset becomes `5` local units under a group scale of `2`. The stroke's `linewidth` is unrelated to the inset.
+     */
+    inset: number;
     /**
      * @name Two.Path#copy
      * @function
